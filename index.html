@@ -20,11 +20,21 @@
   .card { background: #fff; border-radius: 26px; padding: 16px; margin: 18px 0; box-shadow: 0 6px 0 #f3e3f1, 0 12px 30px rgba(120,60,140,.12); }
   .card h2 { margin: 2px 0 12px; font-size: 20px; }
   .card img, .card video { width: 100%; border-radius: 12px; display: block; background: #f6f0f8; }
-  .btn { display: block; margin-top: 12px; padding: 16px; border-radius: 999px; color: #fff; font-size: 19px; font-weight: 800; text-decoration: none;
+  .btn { display: block; width: 100%; border: 0; font-family: inherit; cursor: pointer; margin-top: 12px; padding: 16px; border-radius: 999px; color: #fff; font-size: 19px; font-weight: 800; text-decoration: none;
     background: linear-gradient(180deg, #ff8fc0, var(--pink)); box-shadow: 0 5px 0 var(--pink-d); }
   .btn.v { background: linear-gradient(180deg, #b39dff, var(--grape)); box-shadow: 0 5px 0 var(--grape-d); }
-  .tip { font-size: 14px; color: var(--ink2); margin-top: 8px; }
+  .btn:disabled { opacity: .6; }
+  .btn small { font-weight: 600; font-size: 14px; }
+  .tip { font-size: 14px; color: var(--ink2); margin-top: 10px; }
   .expired { font-size: 20px; margin-top: 40px; line-height: 1.6; }
+  .guide { background: #fff7d6; border-radius: 18px; padding: 12px 14px; margin: 0 0 18px; font-size: 15px; line-height: 1.55; text-align: left; box-shadow: 0 4px 0 #f3e3b8; }
+  .guide b { color: var(--pink-d); }
+  .inapp { background: var(--ink); color: #fff; border-radius: 18px; padding: 14px; margin: 0 0 18px; font-size: 16px; line-height: 1.5; }
+  .inapp button { margin-top: 10px; border: 0; border-radius: 999px; padding: 10px 18px; font-size: 16px; font-weight: 800; background: #fff; color: var(--ink); }
+  .viewer { position: fixed; inset: 0; background: rgba(20,10,30,.92); z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 20px; color: #fff; text-align: center; }
+  .viewer img, .viewer video { max-width: 100%; max-height: 70vh; border-radius: 10px; -webkit-touch-callout: default; }
+  .viewer p { font-size: 18px; line-height: 1.5; margin: 0; }
+  .viewer button { border: 0; border-radius: 999px; padding: 12px 26px; font-size: 17px; font-weight: 800; }
 </style>
 </head>
 <body>
@@ -48,7 +58,6 @@
   var video = safeId(q.get('v') || '');
   var t = Number(q.get('t')) || 0, hours = Number(q.get('h')) || 24;
   var list = document.getElementById('list'), notice = document.getElementById('notice');
-  var ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
 
   if (!cloud || !photos.length) { list.innerHTML = '<p class="expired">사진 정보를 찾을 수 없어요.<br>QR코드를 다시 찍어 주세요.</p>'; return; }
   var endAt = t ? (t + hours * 3600) * 1000 : 0;
@@ -64,19 +73,79 @@
     tick(); setInterval(tick, 30000);
   }
   var base = 'https://res.cloudinary.com/' + cloud;
-  var name = function (i, ext) { return 'TACA_SLIME' + (i ? '_' + i : '') ; };
-  var html = '';
-  photos.forEach(function (id, i) {
-    var title = photos.length > 1 ? '사진 ' + (i + 1) : '사진';
-    html += '<div class="card"><h2>📸 ' + title + '</h2><img src="' + base + '/image/upload/' + id + '" alt="">' +
-      '<a class="btn" href="' + base + '/image/upload/fl_attachment:' + name(photos.length > 1 ? i + 1 : 0) + '/' + id + '">사진 다운로드</a>' +
-      (ios ? '<div class="tip">아이폰: 사진을 길게 눌러 "사진 앱에 저장"도 돼요</div>' : '') + '</div>';
+  var isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  // 영상은 항상 mp4로 받기 (Cloudinary가 알아서 변환해 줌 → 아이폰 "비디오 저장" 가능)
+  if (video) video = video.replace(/\.(webm|mp4)$/i, '.mp4');
+  var stamp = (function () { var d = t ? new Date(t * 1000) : new Date(), p = function (n) { return String(n).padStart(2, '0'); }; return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()); })();
+  var items = photos.map(function (id, i) {
+    return { kind: 'photo', title: photos.length > 1 ? '사진 ' + (i + 1) : '사진', view: base + '/image/upload/' + id,
+      att: base + '/image/upload/fl_attachment/' + id, name: 'TACA_SLIME_' + stamp + (photos.length > 1 ? '_' + (i + 1) : '') + '.' + id.split('.').pop(), type: 'image/png' };
   });
-  if (video) {
-    html += '<div class="card"><h2>🎬 움직이는 영상</h2><video src="' + base + '/video/upload/' + video + '" autoplay loop muted playsinline controls></video>' +
-      '<a class="btn v" href="' + base + '/video/upload/fl_attachment:TACA_SLIME_video/' + video + '">영상 다운로드</a></div>';
+  if (video) items.push({ kind: 'video', title: '움직이는 영상', view: base + '/video/upload/' + video, att: base + '/video/upload/fl_attachment/' + video, name: 'TACA_SLIME_' + stamp + '.mp4', type: 'video/mp4' });
+
+  var ua = navigator.userAgent;
+  var inApp = /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|DaumApps|everytimeApp|BAND\//i.test(ua);
+  var canShareFiles = function (f) { try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [f] })); } catch (e) { return false; } };
+
+  var html = '';
+  if (isIOS && inApp) {
+    html += '<div class="inapp">⚠️ 앱 안의 브라우저에서는 사진첩에 바로 저장이 안 될 수 있어요.<br><b>Safari로 열어</b> 주세요.' +
+      (/KAKAOTALK/i.test(ua) ? '<br><button id="openSafari">Safari로 열기</button>' : '<br>오른쪽 아래(또는 위) ··· 메뉴 → "Safari로 열기"') + '</div>';
   }
+  if (isIOS) {
+    html += '<div class="guide">📱 <b>아이폰은 이렇게!</b><br>① 저장 버튼을 누르면 아래에서 창이 올라와요<br>② <b>"이미지 저장"</b>(영상은 <b>"비디오 저장"</b>)을 누르면 사진첩에 들어가요<br>' +
+      '※ "파일에 저장"을 누르면 사진첩이 아니라 파일 앱으로 가요</div>';
+  }
+  items.forEach(function (it, i) {
+    var media = it.kind === 'photo' ? '<img src="' + it.view + '" alt="">' : '<video src="' + it.view + '" autoplay loop muted playsinline></video>';
+    var label = it.kind === 'photo' ? '사진첩에 저장' : '영상 사진첩에 저장';
+    var tip = isIOS ? '사진첩에 저장돼요 · 창이 뜨면 "' + (it.kind === 'photo' ? '이미지 저장' : '비디오 저장') + '"을 눌러요' : '사진첩(갤러리)에 저장돼요';
+    html += '<div class="card"><h2>' + (it.kind === 'photo' ? '📸 ' : '🎬 ') + it.title + '</h2>' + media +
+      '<button class="btn' + (it.kind === 'video' ? ' v' : '') + '" id="b' + i + '">' + label + '</button>' +
+      '<div class="tip">' + tip + '</div></div>';
+  });
   list.innerHTML = html;
+  var os = document.getElementById('openSafari');
+  if (os) os.onclick = function () { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href); };
+
+  // 아이폰에서 공유 창을 못 쓸 때: 크게 보여주고 "꾹 눌러 저장" 안내 (다운로드는 파일 앱으로 가서 쓰지 않음)
+  function viewer(it) {
+    var v = document.createElement('div'); v.className = 'viewer';
+    v.innerHTML = (it.kind === 'photo'
+      ? '<img src="' + it.view + '" alt=""><p>사진을 <b>꾹 누르고</b><br>"사진 앱에 저장"을 눌러 주세요</p>'
+      : '<video src="' + it.view + '" controls playsinline autoplay muted loop></video><p>영상 아래 <b>공유 버튼</b>(□↑) →<br>"비디오 저장"을 눌러 주세요</p>') + '<button>닫기</button>';
+    v.querySelector('button').onclick = function () { v.remove(); };
+    document.body.appendChild(v);
+  }
+
+  // 파일을 미리 받아 두었다가, 버튼을 누르는 순간 바로 저장 (아이폰 공유 창은 누르자마자 열어야 해서)
+  items.forEach(function (it, i) {
+    var btn = document.getElementById('b' + i), label = btn.textContent;
+    it.loading = fetch(it.view).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); })
+      .then(function (b) { it.file = new File([b], it.name, { type: it.type }); })
+      .catch(function () { it.failed = true; });
+    btn.onclick = function () {
+      var f = it.file;
+      if (isIOS) {
+        if (f && canShareFiles(f)) { navigator.share({ files: [f] }).catch(function () {}); return; }
+        if (!f && !it.failed) {
+          // 아직 받는 중: 다 받으면 한 번 더 누르게
+          btn.innerHTML = '잠깐만요… 준비 중'; btn.disabled = true;
+          it.loading.then(function () { btn.disabled = false; btn.innerHTML = it.file ? '👆 준비됐어요! 한 번 더 눌러 주세요' : label; });
+          return;
+        }
+        viewer(it); return;
+      }
+      if (f) {
+        var a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = it.name;
+        document.body.appendChild(a); a.click(); a.remove();
+        btn.innerHTML = '✅ 저장했어요! (갤러리 확인)';
+        setTimeout(function () { btn.innerHTML = label; }, 4000);
+        return;
+      }
+      location.href = it.att; // 안드로이드: 바로 다운로드 → 갤러리
+    };
+  });
 })();
 </script>
 </body>
